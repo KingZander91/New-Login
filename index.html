@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>QR Login</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: "Inter", system-ui, -apple-system, sans-serif;
+      background: #f5f7fb;
+      color: #1f2937;
+    }
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+    .card {
+      width: min(520px, 100%);
+      background: #ffffff;
+      border-radius: 20px;
+      box-shadow: 0 20px 40px rgba(15, 23, 42, 0.1);
+      padding: 32px;
+      display: grid;
+      gap: 24px;
+    }
+    h1 {
+      margin: 0;
+      font-size: 28px;
+      font-weight: 600;
+    }
+    p {
+      margin: 0;
+      color: #475569;
+      line-height: 1.6;
+    }
+    label {
+      font-weight: 500;
+      font-size: 14px;
+      color: #334155;
+      display: block;
+      margin-bottom: 8px;
+    }
+    input {
+      width: 100%;
+      padding: 12px 14px;
+      border-radius: 10px;
+      border: 1px solid #cbd5f5;
+      font-size: 14px;
+      font-family: inherit;
+    }
+    input:focus {
+      outline: 2px solid #6366f1;
+      border-color: transparent;
+    }
+    .row {
+      display: grid;
+      gap: 16px;
+    }
+    button {
+      border: none;
+      border-radius: 12px;
+      padding: 12px 16px;
+      background: #4f46e5;
+      color: #ffffff;
+      font-weight: 600;
+      cursor: pointer;
+      transition: transform 0.2s ease, box-shadow 0.2s ease;
+    }
+    button:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 10px 20px rgba(79, 70, 229, 0.25);
+    }
+    .qr-wrapper {
+      border: 1px dashed #cbd5f5;
+      border-radius: 16px;
+      padding: 20px;
+      display: grid;
+      place-items: center;
+      min-height: 220px;
+      gap: 12px;
+    }
+    .status {
+      font-size: 14px;
+      color: #0f172a;
+      font-weight: 500;
+    }
+    .muted {
+      color: #64748b;
+      font-weight: 400;
+    }
+    .success {
+      color: #16a34a;
+      font-weight: 600;
+    }
+    .warning {
+      color: #dc2626;
+      font-weight: 600;
+    }
+    .link {
+      word-break: break-all;
+      font-size: 13px;
+      color: #2563eb;
+    }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <header>
+      <h1>QR Login Session</h1>
+      <p>Create a one-time QR code that links to a subdomain page and self-destructs after the first scan.</p>
+    </header>
+
+    <section class="row">
+      <div>
+        <label for="subdomain">Base URL</label>
+        <input id="subdomain" type="text" placeholder="https://new-login.vercel.app" value="" />
+      </div>
+      <div>
+        <label for="path">Page Path</label>
+        <input id="path" type="text" placeholder="john.html" value="john.html" />
+      </div>
+      <button id="generate">Generate QR Code</button>
+    </section>
+
+    <section class="qr-wrapper">
+      <div id="qr"></div>
+      <div id="status" class="status muted">Waiting to generate a session.</div>
+      <div id="link" class="link"></div>
+    </section>
+  </main>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" integrity="sha512-CNgI4O7I3dE/2s0pQOZ0Q/Nu1P1Ur1eW1kq4b2K5h4cQ1X5+g1E7ZtqN1x2r9v4ZJ7gljxxU1SWD9npY2aA1qw==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script>
+    const SUPABASE_URL = "https://YOUR_PROJECT.supabase.co";
+    const SUPABASE_ANON_KEY = "YOUR_SUPABASE_ANON_KEY";
+    const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+    const qrContainer = document.getElementById("qr");
+    const statusEl = document.getElementById("status");
+    const linkEl = document.getElementById("link");
+    const generateBtn = document.getElementById("generate");
+    const subdomainInput = document.getElementById("subdomain");
+    const pathInput = document.getElementById("path");
+
+    let pollTimer = null;
+    let activeSessionId = null;
+
+    const getBaseUrl = () => {
+      const value = subdomainInput.value.trim();
+      if (value) {
+        return value.replace(/\/$/, "");
+      }
+      return window.location.origin;
+    };
+
+    const resetQr = () => {
+      qrContainer.innerHTML = "";
+      linkEl.textContent = "";
+      statusEl.textContent = "Waiting to generate a session.";
+      statusEl.className = "status muted";
+    };
+
+    const stopPolling = () => {
+      if (pollTimer) {
+        clearInterval(pollTimer);
+        pollTimer = null;
+      }
+    };
+
+    const randomId = () => {
+      if (window.crypto?.randomUUID) {
+        return window.crypto.randomUUID();
+      }
+      return Math.random().toString(36).slice(2) + Date.now().toString(36);
+    };
+
+    const markConsumed = () => {
+      statusEl.textContent = "QR code consumed. Session closed.";
+      statusEl.className = "status success";
+      qrContainer.innerHTML = "";
+      stopPolling();
+    };
+
+    const checkSession = async () => {
+      if (!activeSessionId) return;
+      const { data, error } = await supabase
+        .from("qr_sessions")
+        .select("scanned")
+        .eq("id", activeSessionId)
+        .maybeSingle();
+
+      if (error) {
+        statusEl.textContent = "Unable to reach Supabase. Check your credentials.";
+        statusEl.className = "status warning";
+        return;
+      }
+
+      if (!data || data.scanned) {
+        markConsumed();
+      }
+    };
+
+    generateBtn.addEventListener("click", async () => {
+      stopPolling();
+      resetQr();
+
+      statusEl.textContent = "Creating session...";
+      statusEl.className = "status muted";
+
+      const sessionId = randomId();
+      activeSessionId = sessionId;
+
+      const baseUrl = getBaseUrl();
+      const path = pathInput.value.trim() || "john.html";
+      const qrUrl = `${baseUrl}/${path}?token=${sessionId}`;
+
+      const { error } = await supabase.from("qr_sessions").insert({
+        id: sessionId,
+        path,
+        scanned: false
+      });
+
+      if (error) {
+        statusEl.textContent = "Could not create Supabase record. Update your credentials.";
+        statusEl.className = "status warning";
+        return;
+      }
+
+      new QRCode(qrContainer, {
+        text: qrUrl,
+        width: 180,
+        height: 180,
+        colorDark: "#111827",
+        colorLight: "#ffffff",
+        correctLevel: QRCode.CorrectLevel.H
+      });
+
+      linkEl.textContent = qrUrl;
+      statusEl.textContent = "Waiting for scan...";
+      statusEl.className = "status";
+
+      pollTimer = setInterval(checkSession, 2000);
+    });
+  </script>
+</body>
+</html>

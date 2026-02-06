@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Confirm Login</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      font-family: "Inter", system-ui, -apple-system, sans-serif;
+      background: #0f172a;
+      color: #e2e8f0;
+    }
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+    }
+    .panel {
+      background: rgba(15, 23, 42, 0.9);
+      border: 1px solid rgba(148, 163, 184, 0.3);
+      border-radius: 16px;
+      padding: 28px;
+      width: min(480px, 100%);
+      text-align: center;
+      display: grid;
+      gap: 12px;
+    }
+    h1 {
+      margin: 0;
+      font-size: 24px;
+    }
+    p {
+      margin: 0;
+      color: #cbd5f5;
+      line-height: 1.6;
+    }
+    .status {
+      font-weight: 600;
+    }
+    .success {
+      color: #22c55e;
+    }
+    .warning {
+      color: #f97316;
+    }
+  </style>
+</head>
+<body>
+  <main class="panel">
+    <h1>Confirm Login</h1>
+    <p id="message">Validating session...</p>
+    <p id="status" class="status"></p>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script>
+    const SUPABASE_URL = "https://YOUR_PROJECT.supabase.co";
+    const SUPABASE_ANON_KEY = "YOUR_SUPABASE_ANON_KEY";
+    const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+    const messageEl = document.getElementById("message");
+    const statusEl = document.getElementById("status");
+
+    const params = new URLSearchParams(window.location.search);
+    const token = params.get("token");
+
+    const completeSession = async () => {
+      if (!token) {
+        messageEl.textContent = "Missing QR token.";
+        statusEl.textContent = "Unable to validate.";
+        statusEl.className = "status warning";
+        return;
+      }
+
+      const { data, error } = await supabase
+        .from("qr_sessions")
+        .update({ scanned: true, scanned_at: new Date().toISOString() })
+        .eq("id", token)
+        .select()
+        .maybeSingle();
+
+      if (error || !data) {
+        messageEl.textContent = "Session not found or already consumed.";
+        statusEl.textContent = "This QR code is no longer valid.";
+        statusEl.className = "status warning";
+        return;
+      }
+
+      await supabase.from("qr_sessions").delete().eq("id", token);
+
+      messageEl.textContent = "Login approved. You can close this tab.";
+      statusEl.textContent = "Session consumed.";
+      statusEl.className = "status success";
+    };
+
+    completeSession();
+  </script>
+</body>
+</html>
